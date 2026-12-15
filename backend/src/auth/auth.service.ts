@@ -8,20 +8,17 @@ import {
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
-import { PrismaService } from 'src/prisma/prisma.service';
+import { db } from '../db';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
 import { validate } from 'class-validator';
-import generateUnique from 'src/common/utils/unique-code.util';
+import generateUnique from '../common/utils/unique-code.util';
 
 @Injectable()
 export class AuthService {
-  constructor(
-    private prisma: PrismaService,
-    private jwtService: JwtService,
-  ) {}
+  constructor(private jwtService: JwtService) {}
 
   async register(dto: RegisterDto) {
     if (!dto || !dto.email || !dto.username || !dto.password) {
@@ -46,26 +43,23 @@ export class AuthService {
       }
     });
 
-    const existingUser = await this.prisma.user.findFirst({
-      where: {
-        OR: [{ email: dto.email }, { username: dto.username }],
-      },
-    });
+    const [existingEmail, existingUsername] = await Promise.all([
+      db.orm.public.User.where({ email: dto.email }).first(),
+      db.orm.public.User.where({ username: dto.username }).first(),
+    ]);
 
-    if (existingUser) {
+    if (existingEmail || existingUsername) {
       throw new BadRequestException('User already exists');
     }
 
     const hashedPassword = await bcrypt.hash(dto.password, 10);
     const uniqueCode = await this.generateUniqueCode();
 
-    const user = await this.prisma.user.create({
-      data: {
-        email: dto.email,
-        username: dto.username,
-        password: hashedPassword,
-        uniqueCode,
-      },
+    const user = await db.orm.public.User.create({
+      email: dto.email,
+      username: dto.username,
+      password: hashedPassword,
+      uniqueCode,
     });
 
     const token = await this.generateToken(user.id, user.email);
@@ -81,9 +75,10 @@ export class AuthService {
     let isUnique = false;
 
     while (!isUnique) {
-      const existingCode = await this.prisma.user.findUnique({
-        where: { uniqueCode },
-      });
+      const existingCode = await db.orm.public.User.where({
+        uniqueCode,
+      }).first();
+
       if (!existingCode) {
         isUnique = true;
       } else {
@@ -116,9 +111,7 @@ export class AuthService {
       }
     });
 
-    const user = await this.prisma.user.findUnique({
-      where: { email: dto.email },
-    });
+    const user = await db.orm.public.User.where({ email: dto.email }).first();
 
     if (!user) {
       throw new UnauthorizedException('Invalid credentials');
@@ -160,9 +153,9 @@ export class AuthService {
   private async storeRefreshToken(userId: string, refreshToken: string) {
     const hashedToken = await bcrypt.hash(refreshToken, 10);
 
-    await this.prisma.user.update({
-      where: { id: userId },
-      data: { refreshToken: hashedToken, updatedAt: new Date() },
+    await db.orm.public.User.where({ id: userId }).update({
+      refreshToken: hashedToken,
+      updatedAt: new Date(),
     });
   }
 
@@ -170,9 +163,7 @@ export class AuthService {
     try {
       const payload = this.jwtService.verify(refreshToken);
 
-      const user = await this.prisma.user.findUnique({
-        where: { id: payload.id },
-      });
+      const user = await db.orm.public.User.where({ id: payload.id }).first();
 
       if (!user || !user.refreshToken) {
         throw new UnauthorizedException('Invalid refresh token');
@@ -197,9 +188,9 @@ export class AuthService {
   }
 
   async logout(userId: string) {
-    await this.prisma.user.update({
-      where: { id: userId },
-      data: { refreshToken: null, updatedAt: new Date() },
+    await db.orm.public.User.where({ id: userId }).update({
+      refreshToken: null,
+      updatedAt: new Date(),
     });
 
     return { message: 'Logged out successfully' };
@@ -207,9 +198,7 @@ export class AuthService {
 
   // Forgot password endpoint (for development only)
   async forgotPassword(email: string) {
-    const user = await this.prisma.user.findUnique({
-      where: { email },
-    });
+    const user = await db.orm.public.User.where({ email }).first();
 
     let sendEmail = true;
 

@@ -12,17 +12,16 @@ import {
 import { Server, Socket } from 'socket.io';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
-import { PrismaService } from 'src/prisma/prisma.service';
+import { db } from '../db';
 import { ChatService } from './chat.service';
 @WebSocketGateway({ cors: true })
 export class ChatGateway {
   @WebSocketServer()
-  server: Server;
+  server!: Server;
 
   constructor(
     private jwtService: JwtService,
     private config: ConfigService,
-    private prisma: PrismaService,
     private chatService: ChatService,
   ) {}
 
@@ -48,12 +47,10 @@ export class ChatGateway {
       };
 
       // Join coversation rooms based on user ID or other criteria
-      const conversations = await this.prisma.conversationMember.findMany({
-        where: {
-          userId: payload.sub,
-          isDeleted: '0',
-        },
-      });
+      const conversations = await db.orm.public.ConversationMember.where({
+        userId: payload.sub,
+        isDeleted: '0',
+      }).all();
 
       conversations.forEach((conv) => {
         client.join(`conversation_${conv.conversationId}`);

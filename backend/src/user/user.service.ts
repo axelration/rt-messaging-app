@@ -4,16 +4,13 @@
 /* eslint-disable @typescript-eslint/no-unsafe-assignment */
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
-import { PrismaService } from 'src/prisma/prisma.service';
-import generateUnique from 'src/common/utils/unique-code.util';
+import { db } from '../db';
+import generateUnique from '../common/utils/unique-code.util';
 import { validate } from 'class-validator';
 
 @Injectable()
 export class UserService {
-  constructor(
-    private prisma: PrismaService,
-    private jwtService: JwtService,
-  ) {}
+  constructor(private jwtService: JwtService) {}
 
   async updateUser(dto: any) {
     const { userId, ...updateData } = dto;
@@ -31,9 +28,9 @@ export class UserService {
     });
 
     try {
-      const res = await this.prisma.user.update({
-        where: { id: userId },
-        data: { ...updateData, updatedAt: new Date() },
+      const res = await db.orm.public.User.where({ id: userId }).update({
+        ...updateData,
+        updatedAt: new Date(),
       });
 
       return { code: 200, message: 'User updated successfully', data: res };
@@ -53,9 +50,10 @@ export class UserService {
     let isUnique = false;
 
     while (!isUnique) {
-      const existingCode = await this.prisma.user.findUnique({
-        where: { uniqueCode },
-      });
+      const existingCode = await db.orm.public.User.where({
+        uniqueCode,
+      }).first();
+
       if (!existingCode) {
         isUnique = true;
       } else {

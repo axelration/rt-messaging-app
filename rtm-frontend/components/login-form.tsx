@@ -29,6 +29,8 @@ export function LoginForm({
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [invalidForm, setInvalidForm] = useState(false);
+  const invalidEmail = invalidForm && !isEmailValid(email);
+  const invalidPassword = invalidForm && password.length < 6;
   const triggerAlert = useAlertStore((state) => state.setAlert);
 
   // Language module
@@ -36,23 +38,32 @@ export function LoginForm({
   if (!t) return null; // Handle case where translations are not loaded yet
 
   async function handleLogin() {
+    if (!isEmailValid(email) || password.length < 6) {
+      setInvalidForm(true);
+      triggerAlert(t.error, t.invalid_form, 'default');
+      return;
+    }
+
+    setInvalidForm(false);
     try {
-      await apiFetch('/auth/login', {
+      const res = await apiFetch('/auth/login', {
         method: 'POST',
         body: JSON.stringify({ email, password }),
-      }).then((res) => {
-        if (!res || res.message !== 'OK') {
-          return triggerAlert(t.error, t.something_went_wrong, 'default');
-        }
-        setAuthState(res);
+      });
 
-        // Store access token in cookie for Socket.IO authentication and route protection
-        document.cookie = `accessToken=${res.accessToken}; path=/`;
-        document.cookie = `refreshToken=${res.refreshToken}; path=/`;
+      if (!res || res.message !== 'OK') {
+        triggerAlert(t.error, t.something_went_wrong, 'default');
+        return;
+      }
 
-        connectSocket(res.accessToken);
-      })
-      .finally(() => window.location.href = '/chat');
+      setAuthState(res);
+
+      // Store access token in cookie for Socket.IO authentication and route protection
+      document.cookie = `accessToken=${res.accessToken}; path=/`;
+      document.cookie = `refreshToken=${res.refreshToken}; path=/`;
+
+      connectSocket(res.accessToken);
+      window.location.href = '/chat';
     } catch (err) {
       console.log('error', err);
       triggerAlert(t.error, t.login_error, 'default');
@@ -61,7 +72,7 @@ export function LoginForm({
 
   // Enter key submits the form
   function handleKeyDown(e: React.KeyboardEvent) {
-    if (e.key === 'Enter' && isEmailValid(email) && password.length > 0) {
+    if (e.key === 'Enter' && isEmailValid(email) && password.length < 6) {
       e.preventDefault();
       handleLogin();
     }
@@ -88,6 +99,7 @@ export function LoginForm({
                 onChange={(e) => setEmail(e.target.value)}
                 required
                 onKeyDown={handleKeyDown}
+                className={cn(invalidEmail && 'border-red-500')}
               />
             </Field>
             <Field>
@@ -106,6 +118,7 @@ export function LoginForm({
                 onChange={(e) => setPassword(e.target.value)}
                 required
                 onKeyDown={handleKeyDown}
+                className={cn(invalidPassword && 'border-red-500')}
               />
             </Field>
             <Field>

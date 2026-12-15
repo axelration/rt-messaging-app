@@ -51,5 +51,7 @@
   "password_requirement_special": "Contain at least one special character",
   "invalid_email_format": "Please enter a valid email address",
   "no_messages": "No messages yet",
-  "typing": "Someone is typing"
+  "typing": "Someone is typing",
+  "invalid_form": "Please fill out all required fields correctly.",
+  "reset_password_title": "Reset your password"
 }

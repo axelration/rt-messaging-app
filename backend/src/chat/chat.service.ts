@@ -5,14 +5,12 @@
 /* eslint-disable @typescript-eslint/no-unused-vars */
 import { Injectable } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt/dist/jwt.service';
-import { PrismaService } from 'src/prisma/prisma.service';
+import { db } from '../db';
+import { and } from '@prisma/orm-postgres/orm-client';
 
 @Injectable()
 export class ChatService {
-  constructor(
-    private prisma: PrismaService,
-    private jwtService: JwtService,
-  ) {}
+  constructor(private jwtService: JwtService) {}
 
   async createConversation(creatorId: string, participantIds: string[]) {
     // Response format
@@ -32,12 +30,9 @@ export class ChatService {
       }
 
       // Validate user existence and not soft deleted
-      const users = await this.prisma.user.findMany({
-        where: {
-          id: { in: uniqueIds },
-          isDeleted: '0',
-        },
-      });
+      const users = await db.orm.public.User.where({ isDeleted: '0' })
+        .where((user) => user.id.in(uniqueIds))
+        .all();
 
       // Check if all participant IDs are valid
       if (users.length !== uniqueIds.length) {
@@ -47,19 +42,16 @@ export class ChatService {
       }
 
       // Create the conversation
-      await this.prisma.$transaction(async (tx) => {
+      await db.transaction(async (tx) => {
         // Check if a conversation with the same members already exists
-        const existingConversation = await tx.conversation.findFirst({
-          where: {
-            members: {
-              every: {
-                userId: { in: uniqueIds },
-                isDeleted: '0',
-              },
-            },
-            isDeleted: '0',
-          },
-        });
+        const existingConversation = await tx.orm.public.Conversation
+          // eslint-disable-next-line prettier/prettier
+          .where({ isDeleted: '0' })
+          .where((c) =>
+            // eslint-disable-next-line prettier/prettier
+            c.members.every((m) => and(m.userId.in(uniqueIds), m.isDeleted.eq("0")))
+          )
+          .first();
 
         // If an existing conversation is found, return it
         if (existingConversation) {
@@ -70,17 +62,8 @@ export class ChatService {
         }
 
         // Create a new conversation with the specified members
-        const newConversation = await this.prisma.conversation.create({
-          data: {
-            members: {
-              create: uniqueIds.map((id) => ({
-                userId: id,
-              })),
-            },
-          },
-          include: {
-            members: true,
-          },
+        const newConversation = await tx.orm.public.Conversation.create({
+          members: (m) => m.create(uniqueIds.map((id) => ({ userId: id }))),
         });
 
         response.code = 201;
@@ -106,30 +89,24 @@ export class ChatService {
     };
 
     try {
-      const conversations = await this.prisma.conversation.findMany({
-        where: {
-          isDeleted: '0',
-          members: {
-            some: {
-              userId,
-              isDeleted: '0',
-            },
-          },
-        },
-        include: {
-          members: {
-            where: { isDeleted: '0' },
-            include: {
-              user: { select: { id: true, email: true } },
-            },
-          },
-          messages: {
-            where: { isDeleted: '0' },
-            orderBy: { createdAt: 'desc' },
-            take: 1, // Include only the latest message
-          },
-        },
-      });
+      const conversations = await db.orm.public.Conversation.where({
+        isDeleted: '0',
+      })
+        .where((c) =>
+          c.members.some((m) => and(m.userId.eq(userId), m.isDeleted.eq('0'))),
+        )
+        .include('members', (member) =>
+          member
+            .where({ isDeleted: '0' })
+            .include('user', (user) => user.select('id', 'email')),
+        )
+        .include('messages', (msg) =>
+          msg
+            .where({ isDeleted: '0' })
+            .orderBy((m) => m.createdAt.desc())
+            .limit(1),
+        )
+        .all();
 
       // Sort conversations by the timestamp of the latest message
       const sortedConversations = conversations.sort((a, b) => {
@@ -163,13 +140,11 @@ export class ChatService {
 
     try {
       // Check if the conversation exists and the sender is a member
-      const membership = await this.prisma.conversationMember.findFirst({
-        where: {
-          userId: senderId,
-          conversationId: conversationId,
-          isDeleted: '0',
-        },
-      });
+      const membership = await db.orm.public.ConversationMember.where({
+        userId: senderId,
+        conversationId,
+        isDeleted: '0',
+      }).first();
 
       if (!membership) {
         response.code = 403;
@@ -178,10 +153,11 @@ export class ChatService {
       }
 
       // Check if the conversation is not deleted
-      const conversation = await this.prisma.conversation.findUnique({
-        where: { id: conversationId },
-        select: { isDeleted: true },
-      });
+      const conversation = await db.orm.public.Conversation.where({
+        id: conversationId,
+      })
+        .select('isDeleted')
+        .first();
 
       if (conversation?.isDeleted === '1') {
         response.code = 403;
@@ -197,12 +173,10 @@ export class ChatService {
         .replace(/"/g, '&quot;');
 
       // Create the message
-      const message = await this.prisma.message.create({
-        data: {
-          conversationId,
-          senderId,
-          content: sanitizedContent,
-        },
+      const message = await db.orm.public.Message.create({
+        conversationId,
+        senderId,
+        content: sanitizedContent,
       });
     } catch (error) {
       response.code = 500;
@@ -235,13 +209,11 @@ export class ChatService {
 
     try {
       // Check if the user is a member of the conversation
-      const membership = await this.prisma.conversationMember.findFirst({
-        where: {
-          userId,
-          conversationId,
-          isDeleted: '0',
-        },
-      });
+      const membership = await db.orm.public.ConversationMember.where({
+        userId,
+        conversationId,
+        isDeleted: '0',
+      }).first();
 
       if (!membership) {
         response.code = 403;
@@ -250,10 +222,11 @@ export class ChatService {
       }
 
       // Check if the conversation is not deleted
-      const conversation = await this.prisma.conversation.findUnique({
-        where: { id: conversationId },
-        select: { isDeleted: true },
-      });
+      const conversation = await db.orm.public.Conversation.where({
+        id: conversationId,
+      })
+        .select('isDeleted')
+        .first();
 
       if (conversation?.isDeleted === '1') {
         response.code = 403;
@@ -265,27 +238,21 @@ export class ChatService {
       limit = Math.min(limit, 50);
 
       // Retrieve messages for the conversation
-      const messages = await this.prisma.message.findMany({
-        where: {
-          conversationId,
-          isDeleted: '0',
-        },
-        include: {
-          sender: {
-            select: {
-              id: true,
-              email: true,
-            },
-          },
-        },
-        orderBy: { createdAt: 'desc' }, // Return messages in descending order (newest first)
-        take: limit,
-        skip: offset,
-        ...(cursor && {
-          cursor: { id: cursor },
-          skip: 1, // Skip the cursor message itself
-        }),
-      });
+      let messagesQuery = db.orm.public.Message.where({
+        conversationId,
+        isDeleted: '0',
+      })
+        .include('sender', (sender) => sender.select('id', 'email'))
+        .orderBy((message) => message.createdAt.desc())
+        .limit(limit);
+
+      if (cursor) {
+        messagesQuery = messagesQuery.where((message) => message.id.lt(cursor));
+      } else {
+        messagesQuery = messagesQuery.offset(offset);
+      }
+
+      const messages = await messagesQuery.all();
 
       const ordered = messages.reverse(); // Reverse to return messages in ascending order (oldest first)
       const nextCursor =

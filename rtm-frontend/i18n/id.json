@@ -51,5 +51,7 @@
   "password_requirement_special": "Kata sandi harus mengandung setidaknya satu karakter khusus",
   "invalid_email_format": "Silakan masukkan alamat email yang valid",
   "no_messages": "Belum ada pesan",
-  "typing": "Seseorang sedang mengetik"
+  "typing": "Seseorang sedang mengetik",
+  "invalid_form": "Silakan isi semua kolom yang diperlukan dengan benar.",
+  "reset_password_title": "Reset Kata Sandi"
 }
